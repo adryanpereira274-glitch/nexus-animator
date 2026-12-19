@@ -1,6 +1,10 @@
 # Nexus Animator
 
-Ferramenta local para criar, revisar e visualizar animações 3D descritas em JSON.
+**Ferramenta local de animação 3D feita para agentes de IA.**
+O agente descreve rigs e movimentos em receitas JSON, valida as specs e
+compila os resultados pela linha de comando, sem precisar operar uma interface
+3D. O visualizador serve para revisão humana.
+
 O motor Rust suporta rig, animação, física secundária, validação e exportação GLB.
 O pipeline opcional com Blender usa Python e inclui exportação FBX.
 
@@ -46,16 +50,19 @@ se cada unidade do OBJ corresponde a 1 cm).
 Os testes do repositório cobrem importação de OBJ e GLB, geração do rig e
 exportação de uma animação, com malhas sintéticas.
 
-## Uso e testes
+## Fluxo de trabalho para agentes
 
     cargo run --locked --manifest-path engine-rs/Cargo.toml -- --help
     cargo run --locked --manifest-path engine-rs/Cargo.toml -- spec check specs/exemplo.json
     cargo run --locked --manifest-path engine-rs/Cargo.toml -- app specs/exemplo.json
     cargo test --locked --manifest-path engine-rs/Cargo.toml
 
-Os dois comandos que usam exemplo.json pressupõem uma spec criada por você.
-Guarde modelos próprios em models/ e suas specs em specs/. Os resultados
-são gravados em out/. O teste de integração usa geometria sintética.
+Crie ou edite uma spec JSON em `specs/` usando os modelos de `models/`.
+Valide a spec com `spec check`, gere o resultado com `app` e revise os
+arquivos em `out/` ou abra o visualizador para conferir a animação.
+Os comandos acima usam `specs/exemplo.json` como um caminho ilustrativo.
+O Nexus Animator executa as receitas; ele não inclui nem exige um modelo de IA.
+O teste de integração usa geometria sintética.
 
 Este repositório contém a ferramenta, sem os personagens, modelos, animações,
 texturas ou outros arquivos privados do jogo Nexus Zero. O servidor é para
