@@ -1,0 +1,764 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus Animator</title>
+<style>
+  :root { color-scheme:dark; --bg:#0f1117; --panel:#181b24; --card:#212533; --line:#2d3243; --text:#e8eaf2; --dim:#9aa1b5; --accent:#7c8cff; --ok:#3ecf8e; --warn:#ffb454 }
+  * { box-sizing:border-box }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--text); font:13px/1.45 system-ui, sans-serif }
+  header { padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line) }
+  header h1 { margin:0; font-size:16px }
+  header p { margin:2px 0 0; color:var(--dim) }
+  .grid { flex:1; min-height:0; display:grid; grid-template-columns:clamp(150px,22%,260px) 1fr clamp(210px,30%,420px) }
+  nav, aside { overflow:auto; padding:12px; background:var(--panel) }
+  nav { border-right:1px solid var(--line) }
+  aside { border-left:1px solid var(--line) }
+  h2 { margin:0 0 8px; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim) }
+  button, select { font:inherit; color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:5px 10px; cursor:pointer }
+  button:hover { border-color:var(--accent) }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+  .card { display:block; width:100%; padding:6px; margin-bottom:10px; text-align:left }
+  .card[aria-current=true] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) }
+  .thumb { width:100%; aspect-ratio:1; border-radius:6px; background-repeat:no-repeat; background-color:#444; animation:frames 1.2s steps(6, jump-none) infinite }
+  @keyframes frames { from { background-position-x:0 } to { background-position-x:100% } }
+  @media (prefers-reduced-motion:reduce) { .thumb { animation:none } }
+  .card b { display:block; margin-top:4px; font-size:14px; text-transform:capitalize }
+  .badge { font-size:11px; color:var(--ok) } .badge.warn { color:var(--warn) }
+  main { display:flex; flex-direction:column; min-width:0; min-height:0 }
+  .stage { flex:1; min-height:0; position:relative; background:radial-gradient(circle at 50% 35%, #2a3042, var(--bg) 75%) }
+  #view { position:absolute; inset:0; overflow:hidden }
+  .cams { position:absolute; top:10px; left:10px; right:10px; display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+  .cams button[aria-pressed=true] { background:var(--accent); color:#0f1117; font-weight:600; border-color:var(--accent) }
+  .cam-hint { position:absolute; left:10px; bottom:10px; padding:4px 8px; border-radius:6px; background:rgba(15,17,23,.72); color:var(--dim); font-size:11px; pointer-events:none }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px; background:var(--panel); border-top:1px solid var(--line) }
+  #time { flex:1; min-width:80px; accent-color:var(--accent) }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:12px }
+  .chips button[aria-current=true] { background:var(--accent); color:#0f1117; font-weight:600 }
+  .status { padding:8px 10px; margin-bottom:6px; border-radius:8px; background:var(--card); border-left:3px solid var(--warn) }
+  .status.ok { border-left-color:var(--ok) }
+  .sheet { display:block; margin-bottom:12px } .sheet img { width:100%; border-radius:8px }
+  .tl { background:var(--panel); border-top:1px solid var(--line); padding:6px 10px 10px }
+  .tl-tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:6px }
+  .tl-body { display:flex; gap:8px; font-size:11px }
+  .tl-names span { display:block; height:20px; line-height:20px; color:var(--dim); white-space:nowrap }
+  .tl-scroll { flex:1; min-width:0; overflow-x:auto }
+  .tl-in { position:relative; min-width:100%; cursor:pointer }
+  .tl-row { position:relative; height:20px; overflow:hidden; border-bottom:1px solid var(--line) }
+  .tl-row span { position:absolute; top:3px; color:var(--dim) }
+  .tl-row button { position:absolute; top:3px; height:14px; min-width:6px; padding:0; border:0; border-radius:3px; overflow:hidden; font-size:10px; white-space:nowrap }
+  #tlKeys button { background:var(--accent) }
+  #tlEvents button { background:var(--warn); color:#0f1117 }
+  #tlIssues button { background:#ff6b6b } #tlIssues button.expected { background:var(--ok) }
+  #head { position:absolute; top:0; bottom:0; min-width:2px; background:rgba(255,255,255,.28); pointer-events:none }
+  #ultFx { position:absolute; pointer-events:none; box-shadow:inset 0 0 120px 30px rgba(0,0,0,.75) }
+  details { color:var(--dim) } summary { cursor:pointer; color:var(--text) }
+</style>
+<header>
+  <h1>Nexus Animator</h1>
+  <p>A IA cria as animações; você assiste e confere. Esta tela atualiza sozinha.</p>
+</header>
+<div class="grid">
+  <nav><h2>Animações</h2><div id="list">Nenhuma ainda.</div></nav>
+  <main>
+    <div class="stage">
+      <div id="view"></div>
+      <div class="cams" role="group" aria-label="Ângulo da câmera">
+        <button data-angle="0">Frente</button><button data-angle="-90">Lado direito</button>
+        <button data-angle="180">Costas</button><button data-angle="90">Lado esquerdo</button>
+        <button id="centerCam" title="Recentralizar câmera no modelo">Centralizar</button>
+        <button id="freeCam" aria-pressed="false" title="Mover câmera livremente (ou segure botão direito + WASD/QE)">Free Cam</button>
+      </div>
+      <div id="ultFx" hidden></div>
+      <div class="cam-hint" id="camHint">Botão dir. (segurar) + mouse/WASD/QE: câmera livre · Shift: rápido</div>
+    </div>
+    <div class="bar">
+      <button id="play">⏸ Pausar</button>
+      <input id="time" type="range" min="0" max="1" step="0.001" aria-label="Momento da animação">
+      <span id="frame" style="color:var(--dim);font-variant-numeric:tabular-nums"></span>
+      <label id="directionControl" hidden>Dire&#231;&#227;o <select id="direction" aria-label="Dire&#231;&#227;o da locomo&#231;&#227;o"></select></label>
+      <label id="forgeHair" hidden>Vento <input id="forgeWind" type="range" min="0" max="2" step=".1" value=".5" style="width:80px"></label>
+      <label>Velocidade <select id="speed"><option value="0.05">0,05×</option><option value="0.1">0,1×</option><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+      <label><input id="follow" type="checkbox" checked> Mostrar sempre a mais nova</label>
+    </div>
+    <section class="tl" aria-label="Linha do tempo">
+      <div class="tl-tools">
+        <button id="prevF" title="Quadro anterior (tecla ,)">◀ Quadro</button>
+        <button id="nextF" title="Próximo quadro (tecla .)">Quadro ▶</button>
+        <label>Zoom <input id="zoom" type="range" min="1" max="20" step="1" value="1"></label>
+        <label><input id="fx" type="checkbox"> Efeitos de impacto (piscam)</label>
+        <label title="Câmera animada da spec (campo camera), em 16:9 como no jogo"><input id="ult" type="checkbox" disabled> 🎬 Câmera da ult</label>
+        <label title="No modo ult, os olhos seguem a câmera (só na tela; no jogo é um look-at em tempo real)"><input id="eyes" type="checkbox" checked> 👀 Olhos na câmera</label>
+        <label title="Esqueleto, pivôs e peso do osso escolhido"><input id="dbg" type="checkbox"> Ver rig</label>
+        <select id="dbgBone" aria-label="Osso (hierarquia)" hidden></select>
+        <label id="dbgBindL" hidden><input id="dbgBind" type="checkbox"> Pose de repouso</label>
+        <label id="dbgGhostL" hidden><input id="dbgGhost" type="checkbox"> Transparente</label>
+        <span id="dbgInfo" style="color:var(--dim)"></span>
+        <span id="dbgAnat" style="color:var(--dim)"></span>
+      </div>
+      <div class="tl-body">
+        <div class="tl-names"><span>Quadro</span><span>Quadros-chave</span><span>Eventos</span><span>Avisos</span></div>
+        <div class="tl-scroll"><div class="tl-in" id="tlIn">
+          <div class="tl-row" id="tlRuler"></div><div class="tl-row" id="tlKeys"></div>
+          <div class="tl-row" id="tlEvents"></div><div class="tl-row" id="tlIssues"></div><div id="head"></div>
+        </div></div>
+      </div>
+    </section>
+  </main>
+  <aside>
+    <h2>Versões (tentativas da IA)</h2><div id="chips" class="chips"></div>
+    <h2>Verificação automática</h2><div id="report" aria-live="polite">Esperando a primeira animação…</div>
+    <h2 style="margin-top:12px">Fotos em 4 ângulos</h2>
+    <p id="legend" style="color:var(--dim);margin:0 0 6px"></p>
+    <a class="sheet" id="sheet" target="_blank" title="Abrir em tamanho real"><img id="sheetimg" alt="Fotos da animação em vários ângulos" hidden></a>
+    <h2 id="detailtitle" hidden>Onde a malha estica</h2>
+    <p id="detaillegend" style="color:var(--dim);margin:0 0 6px" hidden></p>
+    <a class="sheet" id="detail" target="_blank"><img alt="Closes das partes esticadas; linhas: frente, direita, costas, esquerda" hidden></a>
+    <details><summary>Como funciona</summary>
+      <p>1. Você pede uma animação para a IA.<br>2. Ela descreve as poses e o app monta no Blender.<br>3. O app fotografa e procura erros: partes esticadas, pé deslizando, joelho ao contrário, saltos.<br>4. A IA corrige e gera uma nova versão.</p>
+      <p>O app não enxerga partes atravessando o corpo: confira nas fotos.</p>
+    </details>
+  </aside>
+</div>
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+view.append(renderer.domElement);
+const scene = new THREE.Scene();
+const grid = new THREE.GridHelper(4, 20, 0x4a5170, 0x2d3243);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2), grid);
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(2, 3, 4); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
+camera.rotation.order = 'YXZ';
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: null };
+new ResizeObserver(() => {
+  renderer.setSize(view.clientWidth, view.clientHeight);
+  camera.aspect = view.clientWidth / view.clientHeight; camera.updateProjectionMatrix();
+}).observe(view);
+
+let model, mixer, duration = 0, fps = 30, totalFrames = 0, current, framed, size = 1, playing = true, known = '', versions = [];
+const reports = {};
+const sharedTextures = new Set();
+const nameOf = v => v.split('/')[1], numOf = v => v.split('/')[2];
+
+
+function disposeModel(root) {
+  root.traverse(obj => {
+    obj.geometry?.dispose?.();
+    const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+    for (const m of mats) {
+      for (const val of Object.values(m)) if (val?.isTexture && !sharedTextures.has(val)) val.dispose();
+      m.dispose?.();
+    }
+  });
+}
+
+let curFrame = 1, curTime = 0, timeline = { keys: [], events: [] };
+const FILTERS = { inverter: 'invert(1)', branco: 'brightness(4)', pb: 'grayscale(1) contrast(3)' };
+$('fx').checked = !matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+function updateFrame(t) {
+  curTime = t;
+  if (!totalFrames) { $('frame').textContent = ''; return; }
+  const f = curFrame = Math.min(totalFrames, Math.max(1, Math.floor(t * fps + 1e-6) + 1));
+  $('frame').textContent = `Quadro ${f}/${totalFrames} · ${((f - 1) / fps).toFixed(3)} s`;
+  Object.assign($('head').style, span(f, f));
+  const hit = $('fx').checked && timeline.events.find(e => e.efeito && f >= e.start && f <= e.end);
+  view.style.filter = hit ? FILTERS[hit.efeito] : '';
+}
+
+// cada quadro é uma célula, como num editor de vídeo
+function span(start, end) {
+  return { left: `${(start - 1) / totalFrames * 100}%`, width: `${(end - start + 1) / totalFrames * 100}%` };
+}
+
+function seek(frame) {
+  setPlaying(false);
+  const f = Math.max(1, Math.min(totalFrames, frame));
+  const t = Math.max(0, Math.min(duration - 1e-9, (f - 1) / fps));
+  mixer?.setTime(t);
+  $('time').value = duration ? t / duration : 0;
+  updateFrame(t);
+  $('head').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+function drawTimeline(issues) {
+  const zoom = +$('zoom').value, step = Math.max(1, Math.ceil(totalFrames / (12 * zoom)));
+  $('tlIn').style.width = `${zoom * 100}%`;
+  const ruler = [];
+  for (let f = 1; f <= totalFrames; f += step) {
+    const mark = el('span', { textContent: f });
+    mark.style.left = span(f, f).left;
+    ruler.push(mark);
+  }
+  $('tlRuler').replaceChildren(...ruler);
+  const clip = (start, end, title, text = '', className = '') => {
+    const b = el('button', { type: 'button', title, textContent: text, className });
+    b.setAttribute('aria-label', title);
+    Object.assign(b.style, span(start, end));
+    b.onclick = e => { e.stopPropagation(); seek(start); };
+    return b;
+  };
+  $('tlKeys').replaceChildren(...timeline.keys.map(k => clip(k.frame, k.frame, `Key no quadro ${k.frame} ${k.ids.join(' ')}`)));
+  $('tlEvents').replaceChildren(...timeline.events.map(e => clip(e.start, e.end, `Evento ${e.id}: quadros ${e.start}-${e.end}`, e.id)));
+  $('tlIssues').replaceChildren(...issues.filter(i => Number.isInteger(i.frame))
+    .map(i => clip(i.frame, i.frame, `Quadro ${i.frame}: ${i.message}`, '', i.severity === 'expected' ? 'expected' : '')));
+}
+
+let curIssues = [];
+$('zoom').oninput = () => { drawTimeline(curIssues); $('head').scrollIntoView({ block: 'nearest', inline: 'center' }); };
+$('fx').onchange = () => updateFrame(curTime);
+$('prevF').onclick = () => seek(curFrame - 1);
+$('nextF').onclick = () => seek(curFrame + 1);
+$('tlIn').onclick = e => {
+  const box = $('tlIn').getBoundingClientRect();
+  seek(Math.floor((e.clientX - box.left) / box.width * totalFrames) + 1);
+};
+
+function look(deg) {
+  const a = deg * Math.PI / 180, t = controls.target;
+  camera.position.set(t.x + Math.sin(a) * size * 2.5, t.y, t.z + Math.cos(a) * size * 2.5);
+  camera.lookAt(t);
+  controls.update();
+}
+for (const b of document.querySelectorAll('[data-angle]')) b.onclick = () => look(+b.dataset.angle);
+
+// modo ult: câmera da spec (camera: [{t, pos, alvo, fov, rolar, tremor, escuro, interp}]) em eixos do armature, 16:9
+let camKeys = [], ultSaved = null;
+const EASE = { linear: u => u, segura: () => 0, sai: u => 1 - (1 - u) ** 3, entra: u => u ** 3, suave: u => u * u * (3 - 2 * u) };
+const toWorld = ([x, y, z]) => model.localToWorld(new THREE.Vector3(x, z, -y));  // Blender Z-up -> glTF Y-up
+function camPoint(v) {
+  if (typeof v !== 'string') return toWorld(v);
+  const bone = skinned()[0]?.skeleton.bones.find(b => b.name === THREE.PropertyBinding.sanitizeNodeName(v));
+  return bone ? bone.getWorldPosition(new THREE.Vector3()) : toWorld([0, 0, 0.9]);
+}
+function camAt(t) {
+  let i = camKeys.findLastIndex(k => k.t <= t);
+  if (i < 0) i = 0;
+  const a = camKeys[i], b = camKeys[i + 1] ?? a;
+  const u = b === a ? 0 : (EASE[a.interp] ?? EASE.suave)(Math.min(1, (t - a.t) / (b.t - a.t)));
+  const mix = (f, d) => (a[f] ?? d) + ((b[f] ?? a[f] ?? d) - (a[f] ?? d)) * u;
+  return { pos: camPoint(a.pos).lerp(camPoint(b.pos ?? a.pos), u), alvo: camPoint(a.alvo ?? 'Hips').lerp(camPoint(b.alvo ?? a.alvo ?? 'Hips'), u),
+    fov: mix('fov', 35), rolar: mix('rolar', 0), tremor: mix('tremor', 0), escuro: mix('escuro', 0) };
+}
+function setUlt(on) {
+  if (on && !ultSaved) ultSaved = { pos: camera.position.clone(), q: camera.quaternion.clone(), fov: camera.fov, target: controls.target.clone() };
+  if (!on && ultSaved) {
+    camera.position.copy(ultSaved.pos); camera.quaternion.copy(ultSaved.q); camera.fov = ultSaved.fov; controls.target.copy(ultSaved.target);
+    ultSaved = null;
+  }
+  controls.enabled = !on && !freeMode;
+  $('ultFx').hidden = !on;
+  if (!on) eyeSet(0, 0);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, view.clientWidth, view.clientHeight); renderer.setClearColor(0, 0);
+  camera.aspect = view.clientWidth / view.clientHeight; camera.updateProjectionMatrix();
+}
+$('ult').onchange = () => setUlt($('ult').checked);
+// olhos na câmera (modo ult): a íris desliza dentro do olho (offset da textura) até iris_max; no perfil fica no canto
+let eyeRig = null;  // {bones: [{bone, fwd, right, up}], tex: [Texture], r, max: [x, y]}
+function eyeSetup() {
+  eyeRig = null;
+  const mats = []; model.traverse(o => { for (const m of [].concat(o.material ?? [])) if (m.userData?.iris_r && !mats.includes(m)) mats.push(m); });
+  const bones = skinned()[0]?.skeleton.bones.filter(b => /^Eye[LR]$|^Eye\.[LR]$/.test(b.name));
+  if (!mats.length || !bones?.length) return;
+  const saved = skinned().flatMap(m => m.skeleton.bones).map(b => [b, b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
+  for (const m of skinned()) m.skeleton.pose();
+  model.updateMatrixWorld(true);
+  const dir = v => new THREE.Vector3(...v).transformDirection(model.matrixWorld);  // frente = -Y do Blender
+  const local = (bone, v) => v.clone().applyQuaternion(bone.getWorldQuaternion(new THREE.Quaternion()).invert());
+  eyeRig = { r: mats[0].userData.iris_r, max: mats[0].userData.iris_max,
+    tex: [...new Set(mats.flatMap(m => [m.map, m.emissiveMap]).filter(Boolean))],
+    bones: bones.map(bone => ({ bone, fwd: local(bone, dir([0, 0, 1])), right: local(bone, dir([1, 0, 0])), up: local(bone, dir([0, 1, 0])) })) };
+  for (const [b, p, q, c] of saved) { b.position.copy(p); b.quaternion.copy(q); b.scale.copy(c); }
+}
+let saccade = [0, 0], saccadeAt = 0;
+function eyesAt(target) {
+  if (!eyeRig) return;
+  model.updateMatrixWorld(true);
+  const wq = new THREE.Quaternion(), p = new THREE.Vector3(), c = new THREE.Vector3();
+  let sx = 0, sy = 0, n = 0;
+  for (const { bone, fwd, right, up } of eyeRig.bones) {
+    bone.getWorldQuaternion(wq); bone.getWorldPosition(p);
+    const want = target.clone().sub(p).normalize();
+    const f = want.dot(fwd.clone().applyQuaternion(wq)), x = want.dot(right.clone().applyQuaternion(wq)), y = want.dot(up.clone().applyQuaternion(wq));
+    sx += Math.atan2(x, f); sy += Math.atan2(y, Math.hypot(x, f)); n++;
+  }
+  const now = performance.now() / 1000;  // micro-sacadas: o olhar nunca fica parado
+  if (now > saccadeAt) { saccade = [(Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.15]; saccadeAt = now + 0.4 + Math.random() * 0.9; }
+  const k = v => THREE.MathUtils.clamp(v / (Math.PI / 3), -1, 1);  // 60° já é o canto do olho
+  const ox = THREE.MathUtils.clamp(k(sx / n) + saccade[0], -1, 1) * eyeRig.max[0];
+  const oy = THREE.MathUtils.clamp(k(sy / n) + saccade[1], -1, 1) * eyeRig.max[1];
+  eyeSet(-ox / (2 * eyeRig.r), oy / (2 * eyeRig.r));
+}
+function eyeSet(u, v) { for (const t of eyeRig?.tex ?? []) t.offset.set(u, v); }
+// desenha a cena pela câmera da ult; o tremor segue o tempo do clipe e não congela no hit stop
+function ultRender() {
+  const W = view.clientWidth, H = view.clientHeight, w = Math.min(W, H * 16 / 9), h = w * 9 / 16, x = (W - w) / 2, y = (H - h) / 2;
+  const c = camAt(curTime), n = s => Math.sin(curTime * 61 * s + s * 7) + Math.sin(curTime * 37 * s);
+  const amp = $('fx').checked ? c.tremor : 0, shake = new THREE.Vector3(n(1), n(1.3), n(0.7)).multiplyScalar(amp / 2);
+  camera.position.copy(c.pos).add(shake); camera.up.set(0, 1, 0); camera.lookAt(c.alvo.add(shake));
+  if ($('eyes').checked) eyesAt(camera.position); else eyeSet(0, 0);
+  camera.rotateZ(c.rolar * Math.PI / 180);
+  camera.fov = c.fov; camera.aspect = 16 / 9; camera.updateProjectionMatrix();
+  Object.assign($('ultFx').style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+  renderer.setScissorTest(false); renderer.setClearColor(0x000000, 1); renderer.clear();
+  renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.setScissorTest(true);
+  const bg = new THREE.Color(0x232838).lerp(new THREE.Color(0x000000), c.escuro);
+  renderer.setClearColor(bg, 1); renderer.clear();
+  grid.visible = c.escuro < 0.5;
+  renderer.render(scene, camera);
+  grid.visible = true;
+}
+
+// depuração do rig: esqueleto, pivôs, hierarquia, peso do osso escolhido (azul->vermelho) e pose de repouso
+const dbgMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const overlay = { depthTest: false, depthWrite: false, transparent: true };
+const dbgPivots = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ color: 0xffffff, size: 6, sizeAttenuation: false, ...overlay }));
+const dbgPick = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]), new THREE.PointsMaterial({ color: 0xff00ff, size: 12, sizeAttenuation: false, ...overlay }));
+dbgPivots.renderOrder = dbgPick.renderOrder = 999; dbgPivots.frustumCulled = dbgPick.frustumCulled = false;
+let dbgSkeleton = null, dbgSaved = null;
+const skinned = () => { const list = []; model?.traverse(o => o.isSkinnedMesh && list.push(o)); return list; };
+function debugBind(on) {
+  if (!on) { for (const [b, p, q, c] of dbgSaved || []) { b.position.copy(p); b.quaternion.copy(q); b.scale.copy(c); } dbgSaved = null; return; }
+  setPlaying(false);
+  dbgSaved = skinned().flatMap(m => m.skeleton.bones).map(b => [b, b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
+  for (const m of skinned()) m.skeleton.pose();
+}
+function debugOff() {
+  debugBind(false); $('dbgBind').checked = false;
+  for (const m of skinned()) if (m.userData.mat) { m.material = m.userData.mat; delete m.userData.mat; }
+  if (dbgSkeleton) { scene.remove(dbgSkeleton); dbgSkeleton.dispose(); dbgSkeleton = null; }
+  scene.remove(dbgPivots, dbgPick);
+  dbgAnatomy?.removeFromParent(); dbgAnatomy = null; $('dbgAnat').textContent = '';
+}
+// anatomia (pose de repouso), presa ao osso da pelve: volume, pivô, articulações, joelhos; vermelho = rig importado
+let dbgAnatomy = null;
+async function debugAnatomy() {
+  const version = current, target = model;
+  const response = await fetch(`/${version}/anatomia.json`);
+  if (!response.ok) { $('dbgAnat').textContent = 'Anatomia: recompile esta animação para ver'; return; }
+  const data = await response.json();
+  if (!$('dbg').checked || model !== target || dbgAnatomy) return;
+  const hips = skinned()[0].skeleton.bones.find(b => b.name === THREE.PropertyBinding.sanitizeNodeName(data.regioes.pelve.osso));
+  if (!hips) return;
+  const saved = skinned().flatMap(m => m.skeleton.bones).map(b => [b, b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
+  for (const m of skinned()) m.skeleton.pose();
+  model.updateMatrixWorld(true);
+  const at = ([x, y, z]) => model.localToWorld(new THREE.Vector3(x, z, -y));  // Blender Z-up -> glTF Y-up
+  const points = (list, color, size) => {
+    const p = new THREE.Points(new THREE.BufferGeometry().setFromPoints(list.map(at)), new THREE.PointsMaterial({ color, size, sizeAttenuation: false, ...overlay }));
+    p.renderOrder = 998; p.frustumCulled = false; return p;
+  };
+  const r = data.regioes, centro = data.pelve.centro, estimate = data.estimativa;
+  const group = new THREE.Group();
+  const bottom = estimate?.virilha ?? centro[2] - 0.5 * data.pelve.largura_articulacoes;
+  const top = data.pelve.conexao_coluna?.[2] ?? centro[2];
+  const volume = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshBasicMaterial({ color: 0x00e5ff, wireframe: true, opacity: 0.35, ...overlay }));
+  volume.position.copy(at([centro[0], centro[1], (top + bottom) / 2]));
+  volume.scale.set(data.pelve.largura_articulacoes * 0.8, (top - bottom) / 2, data.pelve.largura_articulacoes * 0.5);
+  group.add(volume, points([r.pelve.pivo], 0x00e5ff, 14), points([r.quadril_e?.pivo, r.quadril_d?.pivo].filter(Boolean), 0xffe000, 14),
+    points([r.joelho_e?.pivo, r.joelho_d?.pivo].filter(Boolean), 0x40ff60, 11));
+  if (data.original) group.add(points([data.original.pelve, ...Object.values(data.original.coxas)], 0xff3030, 9));
+  scene.add(group); group.updateMatrixWorld(true); hips.attach(group); dbgAnatomy = group;
+  for (const [b, p, q, c] of saved) { b.position.copy(p); b.quaternion.copy(q); b.scale.copy(c); }
+  $('dbgAnat').textContent = 'Anatomia: ciano pelve, amarelo quadris, verde joelhos, vermelho rig importado' +
+    (estimate ? ` · confiança ${estimate.confianca}` : ' · não verificada') + (data.avisos.length ? ` · ⚠️ ${data.avisos.join('; ')}` : '');
+}
+function debugPaint() {
+  const name = $('dbgBone').value, c = new THREE.Color(); let count = 0;
+  for (const m of skinned()) {
+    const g = m.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+    const bone = m.skeleton.bones.findIndex(b => b.name === name), colors = new Float32Array(si.count * 3);
+    for (let i = 0; i < si.count; i++) {
+      let w = 0;
+      for (const k of ['getX', 'getY', 'getZ', 'getW']) if (si[k](i) === bone) w += sw[k](i);
+      if (w > 0.01) { c.setHSL(0.66 * (1 - Math.min(w, 1)), 1, 0.5); count++; } else c.setRGB(0.25, 0.25, 0.28);
+      c.toArray(colors, i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    m.userData.mat ??= m.material; m.material = dbgMat;
+  }
+  $('dbgInfo').textContent = `${count} vértices com peso (azul pouco, vermelho 100%)`;
+}
+function debugRefresh() {
+  debugOff();
+  const on = $('dbg').checked && skinned().length > 0;
+  $('dbgBone').hidden = $('dbgBindL').hidden = $('dbgGhostL').hidden = !on; $('dbgInfo').textContent = '';
+  if (!on) return;
+  const bones = skinned()[0].skeleton.bones, chosen = $('dbgBone').value, options = [];
+  const walk = (b, depth) => { options.push(new Option('· '.repeat(depth) + b.name, b.name)); for (const k of b.children) if (k.isBone) walk(k, depth + 1); };
+  for (const b of bones) if (!b.parent?.isBone) walk(b, 0);
+  $('dbgBone').replaceChildren(...options);
+  $('dbgBone').value = options.some(o => o.value === chosen) ? chosen : bones[0].name;
+  dbgPivots.geometry.dispose();
+  dbgPivots.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(bones.length * 3), 3));
+  dbgSkeleton = new THREE.SkeletonHelper(model); scene.add(dbgSkeleton, dbgPivots, dbgPick);
+  debugPaint();
+  debugAnatomy().catch(error => { $('dbgAnat').textContent = `Anatomia indisponível: ${error.message}`; });
+}
+function debugTick() {
+  if (!dbgSkeleton) return;
+  const bones = skinned()[0].skeleton.bones, at = new THREE.Vector3(), pos = dbgPivots.geometry.attributes.position;
+  model.updateMatrixWorld(true);
+  bones.forEach((b, i) => { b.getWorldPosition(at); pos.setXYZ(i, at.x, at.y, at.z); if (b.name === $('dbgBone').value) dbgPick.position.copy(at); });
+  pos.needsUpdate = true;
+}
+$('dbg').onchange = debugRefresh;
+$('dbgBone').onchange = debugPaint;
+$('dbgGhost').onchange = () => { dbgMat.transparent = $('dbgGhost').checked; dbgMat.opacity = $('dbgGhost').checked ? 0.35 : 1; dbgMat.depthWrite = !$('dbgGhost').checked; dbgMat.needsUpdate = true; };
+$('dbgBind').onchange = () => debugBind($('dbgBind').checked);
+$('play').addEventListener('click', () => { if (playing && dbgSaved) { $('dbgBind').checked = false; debugBind(false); } });
+
+function centerOnModel() {
+  if (!model) return;
+  const box = new THREE.Box3().setFromObject(model);
+  size = Math.max(...box.getSize(new THREE.Vector3()).toArray()) || 1;
+  grid.scale.setScalar(Math.max(0.25, size / 2));
+  controls.target.copy(box.getCenter(new THREE.Vector3()));
+  look(0);
+}
+$('centerCam').onclick = centerOnModel;
+
+let freeMode = false, rmbDown = false, freeDrag = false, flySpeed = 1.6;
+let lastPtr = { x: 0, y: 0 }, targetDist = 2.5;
+const keysDown = new Set();
+const _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const _fwd = new THREE.Vector3(), _right = new THREE.Vector3(), _move = new THREE.Vector3();
+const _up = new THREE.Vector3(0, 1, 0);
+
+function syncHint() {
+  const active = freeMode || rmbDown;
+  $('freeCam').setAttribute('aria-pressed', freeMode);
+  $('camHint').textContent = active
+    ? `Free Cam ativa · Arraste p/ olhar · WASD/QE mover · Scroll vel. (${flySpeed.toFixed(1)}×)`
+    : 'Botão dir. (segurar) + mouse/WASD/QE: câmera livre · Shift: rápido';
+}
+$('freeCam').onclick = () => {
+  freeMode = !freeMode;
+  controls.enabled = !freeMode && !rmbDown;
+  if (!freeMode && !rmbDown) controls.update();
+  syncHint();
+};
+
+const dom = renderer.domElement;
+dom.addEventListener('contextmenu', e => e.preventDefault());
+dom.addEventListener('pointerdown', e => {
+  if ($('ult').checked) return;  // a câmera da ult manda
+  if (e.button === 2 || (freeMode && e.button === 0)) {
+    e.preventDefault();
+    if (e.button === 2) rmbDown = true; else freeDrag = true;
+    targetDist = Math.max(0.2, camera.position.distanceTo(controls.target));
+    controls.enabled = false;
+    lastPtr = { x: e.clientX, y: e.clientY };
+    dom.setPointerCapture?.(e.pointerId);
+    syncHint();
+  }
+});
+dom.addEventListener('pointermove', e => {
+  if (!rmbDown && !freeDrag) return;
+  const dx = e.clientX - lastPtr.x, dy = e.clientY - lastPtr.y;
+  lastPtr = { x: e.clientX, y: e.clientY };
+  _euler.setFromQuaternion(camera.quaternion, 'YXZ');
+  _euler.y -= dx * 0.0035;
+  _euler.x = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, _euler.x - dy * 0.0035));
+  camera.quaternion.setFromEuler(_euler);
+  camera.getWorldDirection(_fwd);
+  controls.target.copy(camera.position).addScaledVector(_fwd, targetDist);
+});
+function endPointer(e) {
+  if (e.button === 2) rmbDown = false;
+  if (e.button === 0) freeDrag = false;
+  if (!rmbDown && !freeMode) { controls.enabled = true; controls.update(); }
+  dom.releasePointerCapture?.(e.pointerId);
+  syncHint();
+}
+dom.addEventListener('pointerup', endPointer);
+dom.addEventListener('pointercancel', endPointer);
+dom.addEventListener('wheel', e => {
+  if (!rmbDown && !freeMode) return;
+  e.preventDefault();
+  flySpeed = Math.max(0.2, Math.min(25, flySpeed * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  syncHint();
+}, { passive: false });
+window.addEventListener('keydown', e => {
+  if (e.target.matches('input, select, textarea')) return;
+  if (e.key === ',') seek(curFrame - 1);
+  if (e.key === '.') seek(curFrame + 1);
+  if ((rmbDown || freeMode) && e.code === 'Space') e.preventDefault();
+  keysDown.add(e.code);
+});
+window.addEventListener('keyup', e => keysDown.delete(e.code));
+window.addEventListener('blur', () => { keysDown.clear(); rmbDown = freeDrag = false; controls.enabled = !freeMode; syncHint(); });
+
+async function report(v) {
+  if (reports[v]) return reports[v];
+  try {
+    const res = await fetch(`/${v}/report.json`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (reports[v] = await res.json());
+  } catch (e) {
+    return (reports[v] = { frames: 1, fps: 30, rows: 2, warnings: [`report.json inválido (${e.message})`], issues: [{ severity: 'high', message: `report.json inválido (${e.message})` }] });
+  }
+}
+
+let forgeMotion = null;
+async function bindForgeHair(file) {
+  const ext = file.parser.json.extensions?.VRMC_springBone;
+  if (!ext || !file.scene.getObjectByName('ForgeHairRoot')) return null;
+  const nodes = await file.parser.getDependencies('node');
+  const V = THREE.Vector3, Q = THREE.Quaternion;
+  file.scene.updateMatrixWorld(true);
+  const spheres = ext.colliders.map(c => ({
+    node:nodes[c.node], offset:new V().fromArray(c.shape.sphere.offset),
+    radius:c.shape.sphere.radius, center:new V()
+  }));
+  const chains = ext.springs.map(s => s.joints.slice(0,-1).map((j,i) => {
+    const bone=nodes[j.node], tip=nodes[s.joints[i+1].node];
+    const p=tip.getWorldPosition(new V());
+    return {bone, p, old:p.clone(), axis:tip.position.clone().normalize(),
+      len:tip.position.length(), j, rotation:new Q()};
+  }));
+  let pending=0, time=0;
+  return dt => {
+    pending+=Math.min(dt,.1);
+    for(const c of spheres) c.node.localToWorld(c.center.copy(c.offset));
+    const steps=Math.floor(pending*60);
+    pending-=steps/60;
+    for(let t=0;t<Math.max(1,steps);t++){
+      time+=steps ? 1/60 : 0;
+      chains.forEach((chain,k)=>chain.forEach(({bone,p,old,axis,len,j,rotation})=>{
+        if(steps){
+          const base=bone.getWorldPosition(new V()),parent=bone.parent.getWorldQuaternion(new Q());
+          const rest=axis.clone().applyQuaternion(parent);
+          if(p.distanceTo(base)>len*2) old.copy(p.copy(base).addScaledVector(rest,len));
+          const next=p.clone().addScaledVector(p.clone().sub(old),1-j.dragForce)
+            .addScaledVector(rest,j.stiffness*len/18)
+            .add(new V(+$('forgeWind').value*Math.sin(time*3+k*.21)*len*.013,-j.gravityPower*len*.009,0));
+          for(let pass=0;pass<4;pass++){
+            next.sub(base).setLength(len).add(base);
+            for(const c of spheres) if(next.distanceTo(c.center)<c.radius+j.hitRadius)
+              next.sub(c.center).setLength(c.radius+j.hitRadius).add(c.center);
+          }
+          old.copy(p);p.copy(next);
+          rotation.setFromUnitVectors(axis,p.clone().sub(base).normalize().applyQuaternion(parent.invert()));
+        }
+        bone.quaternion.copy(rotation);
+        bone.updateMatrixWorld(true);
+      }));
+    }
+  };
+}
+
+
+async function show(v) {
+  const prevName = current ? locomotionKey(nameOf(current)) : null;
+  const prevTime = mixer && duration ? (mixer.time % duration) : 0;
+  current = v;
+  drawList();
+  const gltf = await new GLTFLoader().loadAsync(`/${v}/anim.glb`);
+  const motion = await bindForgeHair(gltf);
+  const r = await report(v);
+  if (v !== current) { disposeModel(gltf.scene); return; }
+  if (v !== current) { disposeModel(gltf.scene); return; }
+  if (model) { debugOff(); mixer?.stopAllAction(); mixer?.uncacheRoot(model); disposeModel(model); scene.remove(model); }
+  forgeMotion = motion;
+  $('forgeHair').hidden = !motion;
+  model = gltf.scene; scene.add(model);
+  mixer = new THREE.AnimationMixer(model);
+  duration = 0; fps = r.fps || 30; totalFrames = r.frames || 0;
+  for (const clip of gltf.animations) { mixer.clipAction(clip).play(); duration = Math.max(duration, clip.duration); }
+  timeline = r.timeline ?? { keys: [], events: [] };  // versões antigas não têm
+  curIssues = r.issues ?? [];
+  camKeys = (r.camera ?? []).slice().sort((a, b) => a.t - b.t);
+  $('ult').disabled = !camKeys.length;
+  eyeSetup();
+  if (!camKeys.length && $('ult').checked) { $('ult').checked = false; setUlt(false); }
+  drawTimeline(curIssues);
+  if (prevName === locomotionKey(nameOf(v)) && duration) {
+    const synced = Math.min(prevTime, Math.max(0, duration - 1e-6));
+    mixer.setTime(synced);
+    $('time').value = synced / duration;
+    updateFrame(synced);
+  } else {
+    $('time').value = 0;
+    updateFrame(0);
+  }
+  if (framed !== locomotionKey(nameOf(v))) {  // reenquadra só ao trocar de animação, para não mexer na sua câmera
+    framed = locomotionKey(nameOf(v));
+    centerOnModel();
+  }
+  debugRefresh();
+  const box = $('report');
+  box.replaceChildren(el('p', { textContent: `${r.frames} quadros · ${((r.frames - 1) / r.fps).toFixed(1)} s${r.loop ? ' · repete em loop' : ''}`, style: 'margin:0 0 6px;color:var(--dim)' }));
+  if (Number.isFinite(r.VisionConfidence)) {
+    box.append(el('p', { textContent: `VisionConfidence: ${r.VisionConfidence.toLocaleString('pt-BR')} · ${r.walk_speed_m_s.toFixed(2)} m/s` }));
+  }
+  if (!r.warnings.length) box.append(el('div', { className: 'status ok', textContent: '✅ Nenhum problema detectado' }));
+  for (const issue of r.issues ?? r.warnings.map(message => ({ message }))) {
+    const label = { high: 'Alta · ', expected: 'Esperado · ' }[issue.severity] ?? '⚠️ ';
+    const row = el('div', { className: issue.severity === 'expected' ? 'status ok' : 'status', textContent: label + issue.message +
+      ({ limite_rig: ` · limite do rig: ${issue.causa}`, combinacao: ' · combinação de juntas ou roupa', tecido: ' · tecido' }[issue.origem] ?? '') });
+    if (Number.isInteger(issue.frame)) {
+      const b = el('button', { type: 'button', textContent: 'Ver quadro ' + issue.frame });
+      b.onclick = () => seek(issue.frame);
+      row.append(document.createElement('br'), b);
+    }
+    box.append(row);
+  }
+  if (r.qa_not_checked?.includes('mesh_intersection')) {
+    box.append(el('p', { textContent: 'Interseção de roupa e corpo não verificada; confira no preview.' }));
+  }
+  $('legend').textContent = (r.rows === 4 ? 'Linhas: frente, direita, costas, esquerda.' : 'Linhas: frente, lado.') + ' Colunas: o tempo.';
+  $('sheetimg').src = $('sheet').href = `/${v}/preview.png`; $('sheetimg').hidden = false;
+  const d = $('detail').firstElementChild;
+  d.hidden = $('detailtitle').hidden = !r.detail;
+  $('detaillegend').hidden = !r.detail_spots?.length;  // versões antigas: close único, sem cor
+  $('detaillegend').textContent = 'Amarelo mais de 2×, vermelho 4× ou mais. Colunas: ' +
+    (r.detail_spots ?? []).map(s => `${s.bone} ${s.value}× (quadro ${s.frame})`).join(' · ');
+  if (r.detail) d.src = $('detail').href = `/${v}/detail.png`;
+  else d.removeAttribute('src');
+}
+
+const dirLabels = { f: 'Frente', b: 'Trás', l: 'Esquerda', r: 'Direita',
+  fl: 'Frente / esquerda', fr: 'Frente / direita', bl: 'Trás / esquerda', br: 'Trás / direita' };
+const locomotionMatch = name => /^(.+)_(walk|run)_(f|b|l|r|fl|fr|bl|br)$/.exec(name);
+const locomotionKey = name => {
+  const m = locomotionMatch(name);
+  return m ? m[1] + '_' + m[2] : name;
+};
+function groupLocomotion(versions) {
+  const groups = new Map();
+  for (const v of versions) {
+    const name = nameOf(v);
+    const m = /^(.+)_(walk|run)_(f|b|l|r|fl|fr|bl|br)$/.exec(name);
+    const key = m ? m[1] + '_' + m[2] : name;
+    if (!groups.has(key)) groups.set(key, m
+      ? { key, label: m[1].replace(/_nz$/, '').replaceAll('_', ' ') + ' · ' + (m[2] === 'walk' ? 'Andar' : 'Correr'), directions: {} }
+      : { key, label: name.replaceAll('_', ' '), version: v });
+    if (m) groups.get(key).directions[m[3]] ??= v;
+  }
+  return [...groups.values()];
+}
+
+let listRender = 0;
+async function drawList() {
+  const render = ++listRender;
+  const entries = groupLocomotion(versions);
+  const cur = current ? locomotionMatch(nameOf(current)) : null;
+  const active = cur && entries.find(e => e.key === cur[1] + '_' + cur[2]);
+  const select = $('direction');
+  $('directionControl').hidden = !active;
+  if (active) {
+    const dirs = Object.keys(dirLabels).filter(d => active.directions[d]);
+    if (select.dataset.group !== active.key || select.dataset.dirs !== dirs.join(',')) {
+      select.replaceChildren(...dirs.map(d => el('option', { value: d, textContent: dirLabels[d] })));
+      select.dataset.group = active.key;
+      select.dataset.dirs = dirs.join(',');
+    }
+    select.value = cur[3];
+    select.onchange = () => {
+      $('follow').checked = false;
+      const target = active.directions[select.value];
+      if (target && target !== current) show(target);
+    };
+  }
+  const cards = await Promise.all(entries.map(async entry => {
+    const isCurrent = !!current && locomotionKey(nameOf(current)) === entry.key;
+    const preferred = isCurrent ? cur?.[3] : undefined;
+    const v = entry.version ?? entry.directions[preferred] ?? entry.directions.f ?? Object.values(entry.directions)[0];
+    const r = await report(v), rows = r.rows ?? 2, n = r.issues?.filter(i => i.severity !== 'expected').length ?? r.warnings.length;
+    const card = el('button', { className: 'card', onclick: () => { $('follow').checked = false; show(v); } });
+    card.setAttribute('aria-current', isCurrent);
+    const thumb = el('div', { className: 'thumb' });
+    Object.assign(thumb.style, { backgroundImage: `url("/${v}/preview.png")`, backgroundSize: `600% ${rows * 100}%` });
+    card.append(thumb, el('b', { textContent: entry.label }),
+      el('span', { className: n ? 'badge warn' : 'badge', textContent: n ? `⚠ ${n} aviso${n > 1 ? 's' : ''}` : '✓ sem avisos' }));
+    return card;
+  }));
+  if (render !== listRender) return;
+  if (cards.length) $('list').replaceChildren(...cards);
+  const currentReport = current && await report(current);
+  const isVision = Number.isFinite(currentReport?.VisionConfidence);
+  let versionsOfClip = versions.filter(v => current && nameOf(v) === nameOf(current)).reverse();
+  if (isVision) {
+    await Promise.all(versionsOfClip.map(report));
+    const latestByValue = new Map();
+    for (const v of versionsOfClip) latestByValue.set(reports[v].VisionConfidence, v);
+    versionsOfClip = [...latestByValue.values()].sort((a,b) => reports[a].VisionConfidence - reports[b].VisionConfidence);
+  }
+  const chips = await Promise.all(versionsOfClip.map(async v => {
+    const details = (currentReport?.body_physics || isVision) && await report(v);
+    const physics = details?.body_physics;
+    const vc = details?.VisionConfidence;
+    const label = Number.isFinite(vc) ? `Visão ${vc.toLocaleString('pt-BR')} · `
+      : physics ? (physics.lod === 'off' ? 'Sem física' : 'Com física') + ' · ' : '';
+    const b = el('button', { textContent: label + numOf(v), onclick: () => { $('follow').checked = false; show(v); } });
+    b.setAttribute('aria-current', v === current);
+    return b;
+  }));
+  if (render === listRender) $('chips').replaceChildren(...chips);
+}
+
+async function poll() {
+  try {
+    versions = await (await fetch('/versions')).json();
+    if (versions.join() !== known) {
+      await drawList();
+      known = versions.join();
+    }
+    const target = $('follow').checked || !current ? versions[0] : current;
+    if (target && target !== current) await show(target);
+  } catch (e) {
+    $('report').textContent = location.protocol === 'file:'
+      ? 'Aberto como arquivo. Inicie o servidor do Nexus Animator e abra http://127.0.0.1:8765'
+      : `Erro ao carregar: ${e.message}`; current = undefined; known = '';
+  }
+  setTimeout(poll, 1000);
+}
+
+const setPlaying = on => { playing = on; $('play').textContent = on ? '⏸ Pausar' : '▶ Tocar'; };
+$('play').onclick = () => setPlaying(!playing);
+$('time').oninput = () => { setPlaying(false); const t = +$('time').value * duration; mixer?.setTime(t); updateFrame(t); };
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if ((rmbDown || freeMode) && keysDown.size) {
+    camera.getWorldDirection(_fwd);
+    _right.crossVectors(_fwd, _up).normalize();
+    _move.set(0, 0, 0);
+    if (keysDown.has('KeyW') || keysDown.has('ArrowUp')) _move.add(_fwd);
+    if (keysDown.has('KeyS') || keysDown.has('ArrowDown')) _move.sub(_fwd);
+    if (keysDown.has('KeyD') || keysDown.has('ArrowRight')) _move.add(_right);
+    if (keysDown.has('KeyA') || keysDown.has('ArrowLeft')) _move.sub(_right);
+    if (keysDown.has('KeyE') || keysDown.has('Space')) _move.add(_up);
+    if (keysDown.has('KeyQ') || keysDown.has('ControlLeft') || keysDown.has('ControlRight')) _move.sub(_up);
+    if (_move.lengthSq() > 0) {
+      const mult = (keysDown.has('ShiftLeft') || keysDown.has('ShiftRight')) ? 2.5 : 1;
+      _move.normalize().multiplyScalar(flySpeed * size * mult * dt);
+      camera.position.add(_move);
+      controls.target.add(_move);
+    }
+  }
+  if (mixer && playing && duration) {
+    mixer.update(dt * +$('speed').value);
+    forgeMotion?.(dt * +$('speed').value);
+    const t = mixer.time % duration;
+    $('time').value = t / duration;
+    updateFrame(t);
+  }
+  debugTick();
+  if ($('ult').checked && camKeys.length && model) ultRender();
+  else renderer.render(scene, camera);
+});
+poll();
+</script>

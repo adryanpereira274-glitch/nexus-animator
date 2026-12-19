@@ -1,0 +1,17 @@
+/models/
+/out/
+/specs/
+/target/
+**/target/
+__pycache__/
+*.pyc
+*.glb
+*.gltf
+*.fbx
+*.blend
+*.blend1
+*.env
+.env*
+.tripo/
+.claude/
+.codex/
