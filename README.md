@@ -22,6 +22,30 @@ Para compilar o executável no Windows, rode:
 Em seguida, execute Abrir Nexus Animator.ps1 para abrir o visualizador.
 O nome interno do executável continua sendo mvp por compatibilidade.
 
+## Integração com o Sculta
+
+O Nexus Animator importa malhas **GLB** ou **OBJ** exportadas pelo Sculta e
+prepara o rig nativo **sem Blender**. A integração é pela linha de comando;
+não é um botão do viewer.
+
+Na raiz do repositório, coloque a malha exportada em `models/` e uma receita
+de rig-base compatível com ela em `specs/base.rig.json`. A receita precisa
+definir os ossos (`bones`) ou usar um template com pontos anatômicos
+(`template` e `points`).
+
+```sh
+cargo run --locked --manifest-path engine-rs/Cargo.toml -- import-sculta models/personagem.glb --rig-base specs/base.rig.json --saida specs/personagem-sculta.rig.json
+cargo run --locked --manifest-path engine-rs/Cargo.toml -- app specs/personagem-sculta.rig.json --sem-blender
+```
+
+O primeiro comando valida a malha e gera uma receita de rig. O segundo gera
+o GLB rigado e seu perfil de ossos. Para **OBJ**, troque a extensão da entrada
+e acrescente `--metros-por-unidade` ao primeiro comando (por exemplo, `0.01`
+se cada unidade do OBJ corresponde a 1 cm).
+
+Os testes do repositório cobrem importação de OBJ e GLB, geração do rig e
+exportação de uma animação, com malhas sintéticas.
+
 ## Uso e testes
 
     cargo run --locked --manifest-path engine-rs/Cargo.toml -- --help
